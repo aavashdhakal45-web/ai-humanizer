@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Text Humanizer — Professional</title>
+  <style>
+    :root{
+      --bg:#f6f8fa; --card:#ffffff; --accent:#0b66c3; --accent-strong:#094f9a;
+      --muted:#6b7280; --radius:10px; --glass: rgba(15,23,42,0.02);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{background:var(--bg); margin:28px; color:#0f172a;}
+    .container{max-width:980px;margin:0 auto}
+    header{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+    h1{margin:0;font-size:22px}
+    p.lead{margin:4px 0 16px 0;color:var(--muted);max-width:72ch}
+    .card{background:var(--card);padding:18px;border-radius:var(--radius);box-shadow:0 6px 24px rgba(12,15,25,0.06)}
+    label{display:block;font-weight:600;margin-bottom:6px}
+    textarea{width:100%;min-height:180px;padding:12px;border:1px solid #e6eef8;border-radius:8px;font-size:15px;line-height:1.5;resize:vertical;background:linear-gradient(180deg,#fff,#fbfdff)}
+    .controls{display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap}
+    .control{display:flex;flex-direction:column;gap:6px}
+    select,input[type=range]{padding:8px;border-radius:8px;border:1px solid #dbeafe;background:white}
+    .btn{background:var(--accent);color:white;padding:10px 14px;border-radius:8px;border:none;cursor:pointer}
+    .btn.secondary{background:#f3f4f6;color:#0f172a;border:1px solid #e6eef8}
+    .btn:focus{outline:3px solid rgba(11,102,195,0.14)}
+    .meta{color:var(--muted);font-size:13px;margin-left:auto}
+    #output{margin-top:14px;padding:14px;background:#fbfdff;border:1px solid #e8f0ff;border-radius:8px;white-space:pre-wrap;min-height:110px}
+    .row{display:flex;gap:8px;align-items:center}
+    .hint{font-size:13px;color:var(--muted)}
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+    @media (max-width:720px){ .meta{margin-left:0} .controls{flex-direction:column;align-items:stretch} }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div>
+        <h1>AI Text Humanizer — Professional</h1>
+        <p class="lead">Refine AI-generated text into a clear, professional style. Choose tone and formality, prefer active voice, and control how aggressively the text is edited. All processing happens in your browser.</p>
+      </div>
+      <div class="meta" aria-hidden="true">Local-only · No upload · Accessible</div>
+    </header>
+
+    <section class="card" aria-labelledby="input-label">
+      <label id="input-label" for="inputText">Input text</label>
+      <textarea id="inputText" placeholder="Paste AI-generated text here..."></textarea>
+
+      <div class="controls" role="group" aria-label="Humanization controls">
+        <div class="control" style="min-width:200px">
+          <label for="tone">Tone</label>
+          <select id="tone" aria-label="Tone selection">
+            <option value="professional" selected>Professional (polished)</option>
+            <option value="neutral">Neutral (balanced)</option>
+            <option value="casual">Casual (conversational)</option>
+          </select>
+          <div class="hint">Professional avoids contractions, favors precise vocabulary.</div>
+        </div>
+
+        <div class="control">
+          <label for="formality">Formality</label>
+          <input id="formality" type="range" min="0" max="100" value="60" />
+          <div class="row"><div id="formalityVal" class="hint">60%</div></div>
+        </div>
+
+        <div class="control">
+          <label for="strength">Edit strength</label>
+          <input id="strength" type="range" min="0" max="100" value="45" />
+          <div class="row"><div id="strengthVal" class="hint">45%</div></div>
+        </div>
+
+        <div class="control">
+          <label for="activeVoice">Prefer active voice</label>
+          <input id="activeVoice" type="checkbox" checked aria-label="Prefer active voice" />
+          <div class="hint">Attempts simple active-voice rewrites where applicable.</div>
+        </div>
+
+        <div class="control">
+          <label for="randomToggle">Randomize variations</label>
+          <input id="randomToggle" type="checkbox" checked />
+          <div class="hint">Enable to get slightly different outputs each run.</div>
+        </div>
+
+        <div class="meta" id="charCount">0 chars</div>
+      </div>
+
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+        <button id="humanizeBtn" class="btn">Humanize</button>
+        <button id="copyBtn" class="btn secondary" type="button">Copy result</button>
+        <button id="downloadBtn" class="btn secondary" type="button">Download .txt</button>
+        <div style="margin-left:auto" class="hint">Tip: Ctrl/Cmd+Enter to run</div>
+      </div>
+
+      <div id="output" aria-live="polite" aria-atomic="true" tabindex="0"></div>
+
+      <footer>Notes: This tool runs entirely in your browser. For advanced model-based rewriting consider a secure server-side solution with explicit consent.</footer>
+    </section>
+  </main>
+
+  <script>
+    // ---------- Utilities ----------
+    function hashString(str) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      return h;
+    }
+    function mulberry32(seed) {
+      return function() {
+        let t = seed += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function pickRandom(arr, rand) {
+      if (!arr || arr.length === 0) return null;
+      return arr[Math.floor(rand() * arr.length)];
+    }
+    function capitalizeLike(original, replacement) {
+      if (!original) return replacement;
+      if (original[0] === original[0].toUpperCase()) {
+        return replacement[0].toUpperCase() + replacement.slice(1);
+      }
+      return replacement;
+    }
+
+    // ---------- Tone-aware vocabulary ----------
+    // Professional: prefer more formal synonyms
+    const VOCAB = {
+      professional: {
+        "fix": ["resolve","address","remediate"],
+        "help": ["assist","support"],
+        "use": ["utilize","employ","leverage"],
+        "get": ["obtain","acquire"],
+        "start": ["initiate","commence","begin"],
+        "improve": ["enhance","refine"],
+        "deal with": ["address","manage"],
+        "need": ["require"],
+        "big": ["substantial","significant"],
+        "show": ["demonstrate","illustrate"],
+        "try": ["attempt"],
+        "ask": ["request","inquire"]
+      },
+      neutral: {
+        "get": ["obtain","receive"],
+        "use": ["use","utilize"],
+        "help": ["help","assist"],
+        "start": ["start","begin"]
+      },
+      casual: {
+        "utilize": ["use","take advantage of"],
+        "assistance": ["help"],
+        "commence": ["start"],
+        "obtain": ["get"],
+        "require": ["need"],
+        "demonstrate": ["show"]
+      }
+    };
+
+    // Contractions management
+    const COMMON_CONTRACTIONS = {
+      "do not":"don't","does not":"doesn't","did not":"didn't",
+      "is not":"isn't","are not":"aren't","have not":"haven't","has not":"hasn't",
+      "will not":"won't","cannot":"can't","would not":"wouldn't","could not":"couldn't",
+      "I am":"I'm","I will":"I'll","you are":"you're","we are":"we're","they are":"they're","it is":"it's"
+    };
+
+    // ---------- Simple sentence splitting & punctuation preservation ----------
+    function splitSentences(text) {
+      return text.match(/[^.!?]+[.!?]*\s*/g) || [text];
+    }
+
+    // ---------- Passive-to-active heuristic ----------
+    // Very simple heuristic: "X was Yed by Z" -> "Z Yed X"
+    function passiveToActive(sentence) {
+      // match "<subject> was <verb>ed by <agent>"
+      // note: extremely simple and brittle — useful for short transforms
+      const re = /\b(.+?)\s+was\s+([a-zA-Z]+(?:ed|en|d))\s+by\s+(.+?)([.!?]?$)/i;
+      const m = sentence.match(re);
+      if (!m) return sentence;
+      const subj = m[1].trim();
+      const verb = m[2].trim();
+      const agent = m[3].trim();
+      const trailing = m[4] || '';
+      // convert
+      return `${agent} ${verb} ${subj}${trailing}`;
+    }
+
+    // ---------- Word-level replacement respecting boundaries ----------
+    function replaceVocabulary(sentence, tone, prob, rand) {
+      const map = VOCAB[tone] || {};
+      return sentence.replace(/\b([A-Za-z][A-Za-z'’-]*)\b/g, (word) => {
+        const key = word.toLowerCase();
+        if (map[key] && rand() < prob) {
+          const choice = pickRandom(map[key], rand);
+          return capitalizeLike(word, choice);
+        }
+        return word;
+      });
+    }
+
+    // ---------- Contraction toggle ----------
+    function applyContractions(sentence, allowContractions) {
+      // For professional tone we want to expand, for casual allow contractions.
+      if (allowContractions) {
+        // replace phrase -> contraction
+        Object.keys(COMMON_CONTRACTIONS).forEach(phrase => {
+          const re = new RegExp('\\b' + phrase.replace(/[-\\/\\^$*+?.()|[\]{}]/g,'\\$&') + '\\b','gi');
+          sentence = sentence.replace(re, (m) => {
+            const c = COMMON_CONTRACTIONS[phrase];
+            return m[0] === m[0].toUpperCase() ? c[0].toUpperCase()+c.slice(1) : c;
+          });
+        });
+      } else {
+        // expand contractions (a small set)
+        // inverse mapping, basic
+        const inverse = Object.fromEntries(Object.entries(COMMON_CONTRACTIONS).map(([k,v])=>[v,k]));
+        Object.keys(inverse).forEach(c => {
+          const re = new RegExp('\\b' + c.replace(/[-\\/\\^$*+?.()|[\]{}]/g,'\\$&') + '\\b','gi');
+          sentence = sentence.replace(re, (m) => {
+            const expansion = inverse[c];
+            return m[0] === m[0].toUpperCase() ? expansion[0].toUpperCase()+expansion.slice(1) : expansion;
+          });
+        });
+      }
+      return sentence;
+    }
+
+    // ---------- Core humanize pipeline ----------
+    function humanize(input, opts = {}) {
+      const {
+        strength = 50,
+        formality = 60,
+        tone = 'professional',
+        randomize = true,
+        preferActive = true,
+        seedText = ''
+      } = opts;
+
+      const baseSeed = hashString(seedText || input || '') ^ (strength << 1) ^ (formality << 8);
+      const rand = randomize ? mulberry32(baseSeed) : () => 0.37; // fixed number when deterministic
+      const probFactor = strength / 100;
+      const formalityFactor = formality / 100;
+
+      let text = input.replace(/\r\n/g, "\n").replace(/\t/g, " ").replace(/\u00A0/g, " ");
+      const sentences = splitSentences(text);
+
+      const processed = sentences.map(s => {
+        let sentence = s;
+
+        // 1) Trim leading/trailing but preserve punctuation
+        const leading = sentence.match(/^\s*/)[0] || '';
+        const trailing = sentence.match(/\s*$/)[0] || '';
+        sentence = sentence.trim();
+
+        // 2) Vocabulary replacement (tone-aware). Probability scaled by strength & formality:
+        const vocabProb = 0.12 * probFactor * (tone === 'professional' ? (0.8 + 0.4 * formalityFactor) : (tone === 'casual' ? 0.9 * (1 - formalityFactor) : 1));
+        sentence = replaceVocabulary(sentence, tone, vocabProb, rand);
+
+        // 3) Prefer active voice (simple heuristic)
+        if (preferActive && rand() < 0.06 * probFactor) {
+          const a = passiveToActive(sentence);
+          if (a !== sentence) sentence = a;
+        }
+
+        // 4) Manage contractions based on tone
+        if (tone === 'professional') {
+          sentence = applyContractions(sentence, false);
+        } else if (tone === 'casual') {
+          // allow contractions with a probability scaled by formality (less contractions if high formality)
+          if (rand() < (0.5 * (1 - formalityFactor))) {
+            sentence = applyContractions(sentence, true);
+          }
+        } else {
+          // neutral, minimal contraction changes
+          if (rand() < 0.15 * (1 - formalityFactor)) sentence = applyContractions(sentence, true);
+        }
+
+        // 5) Minor fluency adjustments: remove duplicate words, tighten phrases
+        sentence = sentence.replace(/\b(\w+)\s+\1\b/gi, (m, w) => w);
+
+        // 6) Subtle sentence-level touches to improve flow (in professional tone prefer clarity)
+        if (tone === 'professional' && rand() < 0.06 * probFactor) {
+          // replace long passive leading phrase "In order to" -> "To"
+          sentence = sentence.replace(/\bIn order to\b/gi, 'To');
+        }
+
+        // 7) Casual small additions for casual tone (only if allowed)
+        if (tone === 'casual' && rand() < 0.06 * probFactor) {
+          const tails = ['...','— just saying.','',', you know.'];
+          const tail = pickRandom(tails, rand);
+          if (tail && !/[.?!…]$/.test(sentence)) sentence = sentence + tail;
+        }
+
+        // 8) Reapply capitalization if trimmed
+        sentence = sentence[0] ? sentence[0].toUpperCase() + sentence.slice(1) : sentence;
+
+        return leading + sentence + trailing;
+      });
+
+      return processed.join('');
+    }
+
+    // ---------- DOM wiring ----------
+    const inputEl = document.getElementById('inputText');
+    const outputEl = document.getElementById('output');
+    const humanizeBtn = document.getElementById('humanizeBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const toneEl = document.getElementById('tone');
+    const strengthEl = document.getElementById('strength');
+    const strengthVal = document.getElementById('strengthVal');
+    const formalityEl = document.getElementById('formality');
+    const formalityVal = document.getElementById('formalityVal');
+    const randomToggle = document.getElementById('randomToggle');
+    const activeVoice = document.getElementById('activeVoice');
+    const charCount = document.getElementById('charCount');
+
+    // Reflect initial values
+    strengthVal.textContent = strengthEl.value + '%';
+    formalityVal.textContent = formalityEl.value + '%';
+    charCount.textContent = '0 chars';
+
+    inputEl.addEventListener('input', () => {
+      charCount.textContent = inputEl.value.length + ' chars';
+    });
+    strengthEl.addEventListener('input', () => {
+      strengthVal.textContent = strengthEl.value + '%';
+    });
+    formalityEl.addEventListener('input', () => {
+      formalityVal.textContent = formalityEl.value + '%';
+    });
+
+    humanizeBtn.addEventListener('click', () => {
+      const text = inputEl.value;
+      if (!text.trim()) {
+        outputEl.textContent = 'Please enter text to humanize.';
+        outputEl.focus();
+        return;
+      }
+      const tone = toneEl.value;
+      const strength = Number(strengthEl.value);
+      const formality = Number(formalityEl.value);
+      const rand = randomToggle.checked;
+      const preferActive = activeVoice.checked;
+
+      // Run transformation
+      const result = humanize(text, {
+        strength, formality, tone, randomize: rand, preferActive, seedText: text
+      });
+      outputEl.textContent = result;
+      outputEl.focus();
+    });
+
+    copyBtn.addEventListener('click', async () => {
+      const content = outputEl.textContent;
+      if (!content) return;
+      try {
+        await navigator.clipboard.writeText(content);
+        copyBtn.textContent = 'Copied';
+        setTimeout(()=>copyBtn.textContent = 'Copy result', 1400);
+      } catch(e) {
+        const ta = document.createElement('textarea');
+        ta.value = content;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        copyBtn.textContent = 'Copied';
+        setTimeout(()=>copyBtn.textContent = 'Copy result', 1400);
+      }
+    });
+
+    downloadBtn.addEventListener('click', () => {
+      const content = outputEl.textContent;
+      if (!content) return;
+      const blob = new Blob([content], {type:'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'humanized.txt';
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    // Shortcut Ctrl/Cmd+Enter
+    inputEl.addEventListener('keydown', (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        humanizeBtn.click();
+      }
+    });
+
+    // Accessibility: focus output after transformation via ARIA live region set above.
+
+  </script>
+</body>
+</html>
